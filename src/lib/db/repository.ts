@@ -139,12 +139,13 @@ export interface ReplaceIndexInput {
   revision: string;
   index: VaultIndex;
   status: RefreshStatus;
+  connection?: SaveConnectionInput;
 }
 
 /**
- * Atomically replaces the operational index. Everything runs in one
- * transaction; if any statement throws, the transaction rolls back and the
- * last confirmed index and revision remain intact.
+ * Atomically replaces the operational index and, when supplied, its connection.
+ * If any statement throws, the transaction rolls back and the last confirmed
+ * connection, index and revision remain intact.
  */
 export function replaceIndex(
   db: DatabaseSync,
@@ -165,6 +166,10 @@ export function replaceIndex(
 
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (input.connection) {
+      saveConnection(db, input.connection, now);
+    }
+
     db.exec("DELETE FROM indexed_document");
     db.exec("DELETE FROM index_diagnostic");
 

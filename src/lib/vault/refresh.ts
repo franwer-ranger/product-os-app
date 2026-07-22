@@ -7,6 +7,7 @@ import {
   recordRefreshStatus,
   replaceIndex,
   type RefreshStatus,
+  type SaveConnectionInput,
   type StoredConnection,
 } from "@/lib/db/repository";
 import type { EnvLike } from "@/lib/sqlite";
@@ -19,6 +20,7 @@ export interface RefreshDeps {
   db: DatabaseSync;
   client: GitHubClient;
   connection: Pick<StoredConnection, "owner" | "repo" | "branch">;
+  candidateConnection?: SaveConnectionInput;
   now?: () => string;
 }
 
@@ -69,7 +71,11 @@ export async function refreshIndex(deps: RefreshDeps): Promise<RefreshResult> {
     }
 
     const status: RefreshStatus = { state: "ok", at: now() };
-    replaceIndex(deps.db, { revision, index, status }, now());
+    replaceIndex(
+      deps.db,
+      { revision, index, status, connection: deps.candidateConnection },
+      now(),
+    );
 
     return {
       ok: true,
@@ -80,7 +86,11 @@ export async function refreshIndex(deps: RefreshDeps): Promise<RefreshResult> {
     };
   } catch (error) {
     const status = errorStatus(error, now());
-    recordRefreshStatus(deps.db, status, now());
+    // A candidate connection is not confirmed until its index succeeds. Keep
+    // every field of the prior connection and index untouched on failure.
+    if (!deps.candidateConnection) {
+      recordRefreshStatus(deps.db, status, now());
+    }
     return { ok: false, status };
   }
 }

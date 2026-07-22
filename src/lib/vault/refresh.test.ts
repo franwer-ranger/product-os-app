@@ -136,4 +136,59 @@ describe("refreshIndex (integration)", () => {
     assert.equal(getConnectionStatus(db)?.indexedRevision, "head1");
     assert.equal(getConnectionStatus(db)?.lastStatus?.state, "error");
   });
+
+  it("keeps the confirmed connection and index when replacing it fails", async () => {
+    const db = freshDb();
+    const oldConnection = getConnection(db)!;
+    const oldState: FakeState = {
+      head: "old-revision",
+      tree: [
+        { path: "01 Projects/old/project.md", type: "blob", sha: "old-project" },
+      ] as TreeEntry[],
+      blobs: {
+        "old-project": "---\nid: old\ntype: project\ntitle: Old vault\n---\n",
+      },
+    };
+
+    const confirmed = await refreshIndex({
+      db,
+      client: fakeGitHub(oldState),
+      connection: oldConnection,
+    });
+    assert.equal(confirmed.ok, true);
+
+    const requested: Array<[string, string, string]> = [];
+    const failingClient = fakeGitHub({ head: "MISSING", tree: [], blobs: {} });
+    const originalGetBranchHead = failingClient.getBranchHead;
+    failingClient.getBranchHead = async (owner, repo, branch) => {
+      requested.push([owner, repo, branch]);
+      return originalGetBranchHead(owner, repo, branch);
+    };
+    const candidateConnection = {
+      owner: "other-owner",
+      repo: "other-vault",
+      branch: "next",
+      encryptedPat: "new-sealed-token",
+    };
+
+    const failed = await refreshIndex({
+      db,
+      client: failingClient,
+      connection: candidateConnection,
+      candidateConnection,
+    });
+
+    assert.equal(failed.ok, false);
+    assert.deepEqual(requested, [["other-owner", "other-vault", "next"]]);
+    assert.equal(getConnection(db)?.owner, "acme");
+    assert.equal(getConnection(db)?.repo, "vault");
+    assert.equal(getConnection(db)?.branch, "main");
+    assert.equal(getConnection(db)?.encryptedPat, "sealed");
+    assert.equal(getConnectionStatus(db)?.indexedRevision, "old-revision");
+    assert.equal(getConnectionStatus(db)?.lastStatus?.state, "ok");
+    assert.deepEqual(
+      getDocuments(db).map((document) => document.path),
+      ["01 Projects/old/project.md"],
+    );
+  });
 });

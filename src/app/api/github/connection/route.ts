@@ -2,11 +2,9 @@ import { requireApiSession } from "@/lib/auth/require-session";
 import { encryptSecret } from "@/lib/crypto";
 import { getDb } from "@/lib/db/connection";
 import {
-  getConnection,
   getConnectionStatus,
   getDiagnostics,
   getDocuments,
-  saveConnection,
 } from "@/lib/db/repository";
 import { MissingEnvError } from "@/lib/env";
 import { instanceGitHubClient } from "@/lib/github/factory";
@@ -80,19 +78,24 @@ export async function POST(request: Request): Promise<Response> {
     await client.getBranchHead(owner, repo, branch);
 
     const db = getDb();
-    saveConnection(db, {
+    const candidateConnection = {
       owner,
       repo,
       branch,
       encryptedPat: encryptSecret(token),
-    });
+    };
 
-    const connection = getConnection(db)!;
-    const refresh = await refreshIndex({ db, client, connection });
+    const refresh = await refreshIndex({
+      db,
+      client,
+      connection: candidateConnection,
+      candidateConnection,
+    });
+    const status = getConnectionStatus(db);
 
     return Response.json({
-      connected: true,
-      status: getConnectionStatus(db),
+      connected: status !== null,
+      status,
       refresh: {
         ok: refresh.ok,
         revision: refresh.revision,

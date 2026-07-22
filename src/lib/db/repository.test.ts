@@ -127,10 +127,20 @@ describe("replaceIndex", () => {
         revision: "rev2",
         index: broken,
         status: { state: "ok", at: "t2" },
+        connection: {
+          owner: "new-owner",
+          repo: "new-vault",
+          branch: "next",
+          encryptedPat: "new-token",
+        },
       }),
     );
 
-    // Prior index and revision survive the failed refresh.
+    // Prior connection, index and revision survive the failed refresh.
+    assert.equal(getConnection(db)?.owner, "a");
+    assert.equal(getConnection(db)?.repo, "b");
+    assert.equal(getConnection(db)?.branch, "main");
+    assert.equal(getConnection(db)?.encryptedPat, "x");
     assert.equal(getDocuments(db).length, 1);
     assert.equal(getDocuments(db)[0].path, "01 Projects/demo/stories/S1.md");
     assert.equal(getConnectionStatus(db)?.indexedRevision, "rev1");
