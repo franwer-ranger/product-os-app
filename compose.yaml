@@ -8,6 +8,12 @@ services:
     environment:
       SQLITE_PATH: /data/product-os.sqlite
       WORKSPACES_PATH: /workspaces
+      NODE_ENV: production
+      # Requeridos en runtime: definir en un .env o en el entorno del operador
+      # (no versionar). La app falla de forma clara si faltan al arrancar.
+      INSTANCE_PASSWORD: ${INSTANCE_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
     volumes:
       - operational-data:/data
       - workspaces:/workspaces

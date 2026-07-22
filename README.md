@@ -4,8 +4,25 @@ Monolito self-hosted (single-node, single-user) para operar un vault Product OS.
 Stack V1: Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, SQLite y
 Docker Compose.
 
-Este repositorio arranca la base operativa. La conexión a GitHub, el índice del
-vault y el runtime de agentes pertenecen a historias posteriores.
+Este repositorio incluye el acceso single-user, la conexión a GitHub y el índice
+del vault (POA-001). El runtime de agentes pertenece a historias posteriores.
+
+## Conectar un vault (POA-001)
+
+1. Define los secretos requeridos en `.env` (ver *Variables de entorno*).
+2. Abre la app, entra con `INSTANCE_PASSWORD` y ve a **Setup**.
+3. Introduce `owner`, `repo` y un **fine-grained PAT** con permiso
+   `Contents: read`, valida el acceso y elige la rama a indexar.
+4. La app indexa los artefactos Product OS (`01 Projects/`, `project.md`,
+   `roadmap.md`, epics, stories, spikes, decisions, context) y muestra los
+   diagnósticos (frontmatter inválido, IDs duplicados, referencias rotas).
+5. **Refrescar índice** vuelve a leer la revisión actual; ante un fallo de red,
+   rate limit, rama ausente o credencial revocada se conserva el último índice
+   confirmado con una causa accionable.
+
+El PAT se cifra en reposo (AES-256-GCM) y nunca se devuelve por API, se registra
+en logs ni se guarda en Markdown. La app no escribe en el repositorio en esta
+historia (permiso de solo lectura).
 
 ## Requisitos
 
@@ -30,6 +47,13 @@ Abre [http://localhost:3000](http://localhost:3000).
 | `SQLITE_PATH` | Ruta del fichero SQLite operacional (relativa al cwd o absoluta) | `data/product-os.sqlite` |
 | `WORKSPACES_PATH` | Raíz reservada para workspaces de ejecución futuros | `workspaces` |
 | `PORT` | Puerto HTTP | `3000` |
+| `INSTANCE_PASSWORD` | Contraseña de login single-user (**requerida**) | — |
+| `SESSION_SECRET` | Clave HMAC para firmar la cookie de sesión, ≥32 chars (**requerida**) | — |
+| `ENCRYPTION_KEY` | Clave de 32 bytes (base64/hex) para cifrar el PAT (**requerida**) | — |
+
+Las tres variables requeridas se leen server-side; si falta alguna, la app falla
+de forma clara y no abre ninguna pantalla de GitHub desprotegida. Genera valores
+con `openssl rand -base64 48` (sesión) y `openssl rand -base64 32` (cifrado).
 
 No introduzcas secretos (tokens GitHub, claves, etc.) en `.env.example`, la
 imagen Docker, el repositorio ni los logs. Copia `.env.example` a `.env` para
