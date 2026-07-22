@@ -1,0 +1,17 @@
+Dockerfile
+compose.yaml
+.dockerignore
+.git
+.agents
+.next
+node_modules
+npm-debug.log*
+README.md
+.env
+.env.*
+!.env.example
+data
+workspaces
+coverage
+*.md
+!AGENTS.md

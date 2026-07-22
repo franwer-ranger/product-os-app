@@ -1,0 +1,18 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      SQLITE_PATH: /data/product-os.sqlite
+      WORKSPACES_PATH: /workspaces
+    volumes:
+      - operational-data:/data
+      - workspaces:/workspaces
+    restart: unless-stopped
+
+volumes:
+  operational-data:
+  workspaces:
