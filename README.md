@@ -4,15 +4,16 @@ Monolito self-hosted (single-node, single-user) para operar un vault Product OS.
 Stack V1: Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, SQLite y
 Docker Compose.
 
-Este repositorio incluye el acceso single-user, la conexión a GitHub y el índice
-del vault (POA-001). El runtime de agentes pertenece a historias posteriores.
+Este repositorio incluye el acceso single-user, la conexión e índice de GitHub,
+y un board responsive para consultar y editar stories con control optimista
+(POA-001 y POA-002). El runtime de agentes pertenece a historias posteriores.
 
 ## Conectar un vault (POA-001)
 
 1. Define los secretos requeridos en `.env` (ver *Variables de entorno*).
 2. Abre la app, entra con `INSTANCE_PASSWORD` y ve a **Setup**.
 3. Introduce `owner`, `repo` y un **fine-grained PAT** con permiso
-   `Contents: read`, valida el acceso y elige la rama a indexar.
+   `Contents: read and write`, valida el acceso y elige la rama a indexar.
 4. La app indexa los artefactos Product OS (`01 Projects/`, `project.md`,
    `roadmap.md`, epics, stories, spikes, decisions, context) y muestra los
    diagnósticos (frontmatter inválido, IDs duplicados, referencias rotas).
@@ -21,8 +22,24 @@ del vault (POA-001). El runtime de agentes pertenece a historias posteriores.
    confirmado con una causa accionable.
 
 El PAT se cifra en reposo (AES-256-GCM) y nunca se devuelve por API, se registra
-en logs ni se guarda en Markdown. La app no escribe en el repositorio en esta
-historia (permiso de solo lectura).
+en logs ni se guarda en Markdown.
+
+## Board y edición segura (POA-002)
+
+- La home lista los proyectos indexados; cada proyecto abre un board con los
+  ocho estados canónicos de Product OS.
+- En escritorio los estados se distribuyen en columnas y en móvil se muestran
+  como grupos apilados con selector. Cada card puede moverse con drag-and-drop,
+  teclado o un selector táctil.
+- El detalle de una story tiene URL propia y muestra frontmatter, cuerpo,
+  diagnósticos y relaciones resolubles.
+- Crear usa `02 Templates/story.md` y la convención
+  `<ID>-<titulo-kebab>.md`. Editar conserva claves desconocidas compatibles.
+- Cada escritura crea un commit desde la revisión leída y avanza la rama sin
+  `force`. Si la rama cambia, se rechaza el guardado y se muestran las versiones
+  local y remota; nunca se sobrescribe silenciosamente.
+- Mover una card solo reemplaza la línea `status`. Antes de entrar en `ready`,
+  la UI muestra y valida la Definition of Ready.
 
 ## Requisitos
 

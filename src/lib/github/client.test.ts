@@ -169,4 +169,61 @@ describe("GitHub client", () => {
     assert.equal(branches.length, 101);
     assert.equal(branches[100], "last");
   });
+
+  it("creates Git objects and advances a branch without force", async () => {
+    const { client, calls } = clientWith((url) => {
+      if (url.endsWith("/git/blobs")) {
+        return jsonResponse({ sha: "blob-new" }, { status: 201 });
+      }
+      if (url.endsWith("/git/trees")) {
+        return jsonResponse({ sha: "tree-new" }, { status: 201 });
+      }
+      if (url.endsWith("/git/commits")) {
+        return jsonResponse({ sha: "commit-new" }, { status: 201 });
+      }
+      return jsonResponse({ ref: "refs/heads/main" });
+    });
+    assert.equal(await client.createBlob("a", "b", "hola"), "blob-new");
+    assert.equal(
+      await client.createTree("a", "b", "tree-old", "story.md", "blob-new"),
+      "tree-new",
+    );
+    assert.equal(
+      await client.createCommit("a", "b", "message", "tree-new", "head-old"),
+      "commit-new",
+    );
+    await client.updateBranch("a", "b", "main", "commit-new");
+
+    assert.deepEqual(JSON.parse(String(calls[3].init?.body)), {
+      sha: "commit-new",
+      force: false,
+    });
+  });
+
+  it("maps protected branches and non-fast-forward updates without leaking details", async () => {
+    const protectedClient = clientWith(() =>
+      jsonResponse(
+        { message: "Protected branch update failed for refs/heads/main." },
+        { status: 422 },
+      ),
+    ).client;
+    await assert.rejects(
+      protectedClient.updateBranch("a", "b", "main", "commit"),
+      (error) => {
+        assert.equal((error as GitHubError).code, "protected");
+        return true;
+      },
+    );
+
+    const conflictClient = clientWith(() =>
+      jsonResponse({ message: "Update is not a fast forward" }, { status: 422 }),
+    ).client;
+    await assert.rejects(
+      conflictClient.updateBranch("a", "b", "main", "commit"),
+      (error) => {
+        assert.equal((error as GitHubError).code, "conflict");
+        return true;
+      },
+    );
+  });
 });

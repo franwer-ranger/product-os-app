@@ -14,7 +14,9 @@ export type GitHubErrorCode =
   | "branch_missing"
   | "rate_limit"
   | "temporary"
-  | "not_found";
+  | "not_found"
+  | "conflict"
+  | "protected";
 
 export class GitHubError extends Error {
   constructor(
@@ -51,15 +53,22 @@ export function createGitHubClient(options: GitHubClientOptions) {
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
   const token = options.token;
 
-  async function request(path: string): Promise<Response> {
+  async function request(
+    path: string,
+    init: Omit<RequestInit, "headers"> & {
+      headers?: Record<string, string>;
+    } = {},
+  ): Promise<Response> {
     let response: Response;
     try {
       response = await fetchImpl(`${baseUrl}${path}`, {
+        ...init,
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
           "User-Agent": "product-os-app",
+          ...init.headers,
         },
       });
     } catch {
@@ -72,17 +81,21 @@ export function createGitHubClient(options: GitHubClientOptions) {
     return response;
   }
 
-  function assertOk(response: Response, notFoundCode: GitHubErrorCode): void {
+  async function assertOk(
+    response: Response,
+    notFoundCode: GitHubErrorCode,
+    operation: "read" | "write-ref" = "read",
+  ): Promise<void> {
     if (response.ok) {
       return;
     }
-    throw mapError(response, notFoundCode);
+    throw await mapError(response, notFoundCode, operation);
   }
 
   return {
     async validateAccess(owner: string, repo: string): Promise<RepoInfo> {
       const response = await request(`/repos/${enc(owner)}/${enc(repo)}`);
-      assertOk(response, "no_access");
+      await assertOk(response, "no_access");
       const body = (await response.json()) as { default_branch: string };
       return { owner, repo, defaultBranch: body.default_branch };
     },
@@ -95,7 +108,7 @@ export function createGitHubClient(options: GitHubClientOptions) {
         const response = await request(
           `/repos/${enc(owner)}/${enc(repo)}/branches?per_page=100&page=${page}`,
         );
-        assertOk(response, "no_access");
+        await assertOk(response, "no_access");
         const chunk = (await response.json()) as Array<{ name: string }>;
         branches.push(...chunk.map((b) => b.name));
         if (chunk.length < 100) {
@@ -114,7 +127,7 @@ export function createGitHubClient(options: GitHubClientOptions) {
       const response = await request(
         `/repos/${enc(owner)}/${enc(repo)}/branches/${enc(branch)}`,
       );
-      assertOk(response, "branch_missing");
+      await assertOk(response, "branch_missing");
       const body = (await response.json()) as { commit: { sha: string } };
       return body.commit.sha;
     },
@@ -127,7 +140,7 @@ export function createGitHubClient(options: GitHubClientOptions) {
       const response = await request(
         `/repos/${enc(owner)}/${enc(repo)}/git/trees/${enc(sha)}?recursive=1`,
       );
-      assertOk(response, "not_found");
+      await assertOk(response, "not_found");
       const body = (await response.json()) as {
         tree: TreeEntry[];
         truncated: boolean;
@@ -144,7 +157,7 @@ export function createGitHubClient(options: GitHubClientOptions) {
       const response = await request(
         `/repos/${enc(owner)}/${enc(repo)}/git/blobs/${enc(sha)}`,
       );
-      assertOk(response, "not_found");
+      await assertOk(response, "not_found");
       const body = (await response.json()) as {
         content: string;
         encoding: string;
@@ -157,6 +170,108 @@ export function createGitHubClient(options: GitHubClientOptions) {
       }
       return Buffer.from(body.content, "base64").toString("utf8");
     },
+
+    async getCommitTree(
+      owner: string,
+      repo: string,
+      commitSha: string,
+    ): Promise<string> {
+      const response = await request(
+        `/repos/${enc(owner)}/${enc(repo)}/git/commits/${enc(commitSha)}`,
+      );
+      await assertOk(response, "not_found");
+      const body = (await response.json()) as { tree: { sha: string } };
+      return body.tree.sha;
+    },
+
+    async createBlob(
+      owner: string,
+      repo: string,
+      content: string,
+    ): Promise<string> {
+      const response = await request(
+        `/repos/${enc(owner)}/${enc(repo)}/git/blobs`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content, encoding: "utf-8" }),
+        },
+      );
+      await assertOk(response, "not_found");
+      const body = (await response.json()) as { sha: string };
+      return body.sha;
+    },
+
+    async createTree(
+      owner: string,
+      repo: string,
+      baseTree: string,
+      path: string,
+      blobSha: string,
+    ): Promise<string> {
+      const response = await request(
+        `/repos/${enc(owner)}/${enc(repo)}/git/trees`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            base_tree: baseTree,
+            tree: [
+              {
+                path,
+                mode: "100644",
+                type: "blob",
+                sha: blobSha,
+              },
+            ],
+          }),
+        },
+      );
+      await assertOk(response, "not_found");
+      const body = (await response.json()) as { sha: string };
+      return body.sha;
+    },
+
+    async createCommit(
+      owner: string,
+      repo: string,
+      message: string,
+      treeSha: string,
+      parentSha: string,
+    ): Promise<string> {
+      const response = await request(
+        `/repos/${enc(owner)}/${enc(repo)}/git/commits`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message,
+            tree: treeSha,
+            parents: [parentSha],
+          }),
+        },
+      );
+      await assertOk(response, "not_found");
+      const body = (await response.json()) as { sha: string };
+      return body.sha;
+    },
+
+    async updateBranch(
+      owner: string,
+      repo: string,
+      branch: string,
+      commitSha: string,
+    ): Promise<void> {
+      const response = await request(
+        `/repos/${enc(owner)}/${enc(repo)}/git/refs/heads/${enc(branch)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sha: commitSha, force: false }),
+        },
+      );
+      await assertOk(response, "branch_missing", "write-ref");
+    },
   };
 }
 
@@ -166,16 +281,18 @@ function enc(segment: string): string {
   return encodeURIComponent(segment);
 }
 
-function mapError(
+async function mapError(
   response: Response,
   notFoundCode: GitHubErrorCode,
-): GitHubError {
+  operation: "read" | "write-ref",
+): Promise<GitHubError> {
   const remaining = response.headers.get("x-ratelimit-remaining");
+  const responseMessage = await readResponseMessage(response);
 
   if (response.status === 401) {
     return new GitHubError(
       "unauthorized",
-      "La credencial de GitHub no es válida o fue revocada. Genera un nuevo token con permiso Contents: read.",
+      "La credencial de GitHub no es válida o fue revocada. Genera un nuevo token con permiso Contents: read and write.",
     );
   }
   if (response.status === 429) {
@@ -185,9 +302,33 @@ function mapError(
     if (remaining === "0") {
       return new GitHubError("rate_limit", rateLimitMessage(response));
     }
+    if (operation === "write-ref") {
+      return new GitHubError(
+        "protected",
+        "GitHub rechazó el commit. Revisa que el token tenga Contents: read and write y que la rama permita commits directos.",
+      );
+    }
     return new GitHubError(
       "no_access",
-      "El token no tiene acceso a este recurso. Revisa los permisos (Contents: read) y que el repositorio esté incluido.",
+      "El token no tiene acceso a este recurso. Revisa los permisos y que el repositorio esté incluido.",
+    );
+  }
+  if (response.status === 409) {
+    return new GitHubError(
+      "conflict",
+      "La rama cambió desde la revisión leída. No se sobrescribió ningún cambio.",
+    );
+  }
+  if (response.status === 422 && operation === "write-ref") {
+    if (/protected|ruleset|required status check/i.test(responseMessage)) {
+      return new GitHubError(
+        "protected",
+        "La rama está protegida y no admite este commit directo.",
+      );
+    }
+    return new GitHubError(
+      "conflict",
+      "La rama avanzó antes de publicar el commit. No se sobrescribió ningún cambio.",
     );
   }
   if (response.status === 404) {
@@ -215,6 +356,15 @@ function mapError(
     "temporary",
     `GitHub respondió con un estado inesperado (${response.status}).`,
   );
+}
+
+async function readResponseMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.clone().json()) as { message?: unknown };
+    return typeof body.message === "string" ? body.message : "";
+  } catch {
+    return "";
+  }
 }
 
 function rateLimitMessage(response: Response): string {
