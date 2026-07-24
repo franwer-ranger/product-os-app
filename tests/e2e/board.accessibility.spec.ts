@@ -18,7 +18,7 @@ async function expectNoSeriousViolations(page: Page) {
   expect(serious).toEqual([]);
 }
 
-test("desktop lists projects and renders every canonical state as a column", async ({
+test("desktop shows the four default columns and can reveal the hidden ones", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -35,17 +35,37 @@ test("desktop lists projects and renders every canonical state as a column", asy
     .click();
 
   for (const label of [
-    "Inbox",
-    "Backlog",
     "Refining",
+    "Backlog",
     "Ready",
     "In progress",
     "Review",
     "Done",
-    "Cancelled",
   ]) {
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
   }
+  await expect(page.getByRole("heading", { name: "Inbox" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Cancelled" })).toHaveCount(0);
+
+  const boardScroll = page.getByTestId("story-board-scroll");
+  expect(
+    await boardScroll.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+
+  await page.getByRole("button", { name: "Columnas · 4/6" }).click();
+  await page.getByRole("checkbox", { name: "Inbox" }).check();
+  await page.getByRole("checkbox", { name: "Cancelled" }).check();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cancelled" })).toBeVisible();
+  expect(
+    await boardScroll.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toBe(true);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
@@ -54,7 +74,7 @@ test("desktop lists projects and renders every canonical state as a column", asy
   await expectNoSeriousViolations(page);
 });
 
-test("mobile stacks states, filters them and has no horizontal page overflow", async ({
+test("mobile keeps one horizontal row and uses the same column selector", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -64,17 +84,21 @@ test("mobile stacks states, filters them and has no horizontal page overflow", a
     .first()
     .click();
 
-  const statusFilter = page.getByRole("combobox", {
-    name: "Estado",
-    exact: true,
-  });
-  await expect(statusFilter).toBeVisible();
-  await statusFilter.click();
-  await page.getByRole("option", { name: "Review" }).click();
-  await expect(page.getByRole("listbox")).toBeHidden();
-  await page.waitForTimeout(300);
-  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  const boardScroll = page.getByTestId("story-board-scroll");
+  expect(
+    await boardScroll.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+  ).toBe(true);
   await expect(page.getByRole("heading", { name: "Inbox" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Columnas · 4/6" }).click();
+  await page.getByRole("checkbox", { name: "Inbox" }).check();
+  await page.getByRole("checkbox", { name: "Review" }).uncheck();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review" })).toHaveCount(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
@@ -92,7 +116,7 @@ test("the touch/keyboard status control performs the same state move", async ({
     .getByRole("button", { name: "Abrir board" })
     .first()
     .click();
-  await page.route("**/api/projects/all-states/stories/DEMO-001", async (route) => {
+  await page.route("**/api/projects/all-states/stories/DEMO-002", async (route) => {
     if (route.request().method() === "PATCH") {
       await route.fulfill({
         status: 200,
@@ -111,12 +135,12 @@ test("the touch/keyboard status control performs the same state move", async ({
   });
 
   const selector = page.getByRole("combobox", {
-    name: "Cambiar estado de DEMO-001",
+    name: "Cambiar estado de DEMO-002",
   });
   await selector.focus();
   await selector.press("Enter");
-  await page.getByRole("option", { name: "Backlog" }).click();
-  await expect(page.getByText(/DEMO-001 pasó a Backlog/)).toBeVisible();
+  await page.getByRole("option", { name: "Review" }).click();
+  await expect(page.getByText(/DEMO-002 pasó a Review/)).toBeVisible();
 });
 
 test("pointer drag moves a card to another canonical status", async ({
@@ -128,10 +152,10 @@ test("pointer drag moves a card to another canonical status", async ({
     .getByRole("button", { name: "Abrir board" })
     .first()
     .click();
-  await mockStatusCommit(page, "DEMO-001");
+  await mockStatusCommit(page, "DEMO-003");
 
-  const handle = page.getByRole("button", { name: "Mover DEMO-001" });
-  const target = page.locator('section[aria-labelledby="column-backlog"]');
+  const handle = page.getByRole("button", { name: "Mover DEMO-003" });
+  const target = page.locator('section[aria-labelledby="column-review"]');
   const from = await handle.boundingBox();
   const to = await target.boundingBox();
   expect(from).not.toBeNull();
@@ -140,7 +164,7 @@ test("pointer drag moves a card to another canonical status", async ({
   await page.mouse.down();
   await page.mouse.move(to!.x + to!.width / 2, to!.y + 80, { steps: 12 });
   await page.mouse.up();
-  await expect(page.getByText(/DEMO-001 pasó a Backlog/)).toBeVisible();
+  await expect(page.getByText(/DEMO-003 pasó a Review/)).toBeVisible();
 });
 
 test("dnd-kit keyboard sensor moves a focused card in one arrow step", async ({
@@ -160,10 +184,10 @@ test("dnd-kit keyboard sensor moves a focused card in one arrow step", async ({
   await expect(handle).toHaveAttribute("aria-pressed", "true");
   await handle.press("ArrowRight");
   await expect(page.getByRole("status")).toContainText(
-    "droppable area refining",
+    "droppable area in-progress",
   );
   await handle.press("Enter");
-  await expect(page.getByText(/DEMO-002 pasó a Refining/)).toBeVisible();
+  await expect(page.getByText(/DEMO-002 pasó a In progress/)).toBeVisible();
 });
 
 async function mockStatusCommit(page: Page, storyId: string) {

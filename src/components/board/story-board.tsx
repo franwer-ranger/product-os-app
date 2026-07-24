@@ -22,6 +22,7 @@ import {
   AlertCircleIcon,
   CheckCircle2Icon,
   CircleIcon,
+  Columns3Icon,
   GripVerticalIcon,
   PlusIcon,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import { StoryEditorDialog } from "@/components/board/story-editor-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -53,6 +55,16 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  FieldTitle,
+} from "@/components/ui/field";
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -60,6 +72,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
@@ -93,6 +113,71 @@ const STATUS_ITEMS = WORKFLOW_STATUSES.map((status) => ({
   label: STATUS_LABELS[status],
 }));
 
+type BoardColumnId =
+  | "inbox"
+  | "refining-backlog"
+  | "ready-in-progress"
+  | "review"
+  | "done"
+  | "cancelled";
+
+interface BoardColumnDefinition {
+  id: BoardColumnId;
+  label: string;
+  description: string;
+  statuses: WorkflowStatus[];
+}
+
+const BOARD_COLUMNS: BoardColumnDefinition[] = [
+  {
+    id: "inbox",
+    label: "Inbox",
+    description: "Stories recién capturadas",
+    statuses: ["inbox"],
+  },
+  {
+    id: "refining-backlog",
+    label: "Refining / Backlog",
+    description: "Refining arriba, Backlog debajo",
+    statuses: ["refining", "backlog"],
+  },
+  {
+    id: "ready-in-progress",
+    label: "Ready / In progress",
+    description: "Ready arriba, In progress debajo",
+    statuses: ["ready", "in-progress"],
+  },
+  {
+    id: "review",
+    label: "Review",
+    description: "Stories pendientes de revisión",
+    statuses: ["review"],
+  },
+  {
+    id: "done",
+    label: "Done",
+    description: "Stories completadas",
+    statuses: ["done"],
+  },
+  {
+    id: "cancelled",
+    label: "Cancelled",
+    description: "Stories canceladas",
+    statuses: ["cancelled"],
+  },
+];
+
+const DEFAULT_VISIBLE_COLUMNS = new Set<BoardColumnId>([
+  "refining-backlog",
+  "ready-in-progress",
+  "review",
+  "done",
+]);
+
+const BOARD_STATUS_ORDER = BOARD_COLUMNS.flatMap(
+  (column) => column.statuses,
+);
+
 interface StoryBoardProps {
   project: ProjectSummary;
   initialStories: StorySummary[];
@@ -111,7 +196,9 @@ export function StoryBoard({
   const router = useRouter();
   const [stories, setStories] = useState(initialStories);
   const [revision, setRevision] = useState(initialRevision);
-  const [mobileFilter, setMobileFilter] = useState("all");
+  const [visibleColumns, setVisibleColumns] = useState(
+    () => new Set(DEFAULT_VISIBLE_COLUMNS),
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -152,6 +239,21 @@ export function StoryBoard({
     [stories],
   );
   const activeStory = stories.find((story) => story.id === activeId) ?? null;
+  const visibleBoardColumns = BOARD_COLUMNS.filter((column) =>
+    visibleColumns.has(column.id),
+  );
+
+  function setColumnVisibility(columnId: BoardColumnId, visible: boolean) {
+    setVisibleColumns((current) => {
+      const next = new Set(current);
+      if (visible) {
+        next.add(columnId);
+      } else {
+        next.delete(columnId);
+      }
+      return next;
+    });
+  }
 
   async function requestStatus(story: StorySummary, status: WorkflowStatus) {
     if (status === story.status || pendingId) {
@@ -334,14 +436,24 @@ export function StoryBoard({
               Flujo de trabajo
             </h2>
           </div>
-          <Button type="button" onClick={openCreate} disabled={loadingTemplate}>
-            {loadingTemplate ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <PlusIcon data-icon="inline-start" />
-            )}
-            {loadingTemplate ? "Cargando plantilla…" : "Nueva story"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ColumnVisibilitySheet
+              visibleColumns={visibleColumns}
+              onVisibilityChange={setColumnVisibility}
+            />
+            <Button
+              type="button"
+              onClick={openCreate}
+              disabled={loadingTemplate}
+            >
+              {loadingTemplate ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <PlusIcon data-icon="inline-start" />
+              )}
+              {loadingTemplate ? "Cargando plantilla…" : "Nueva story"}
+            </Button>
+          </div>
         </div>
 
         {feedback ? (
@@ -360,34 +472,6 @@ export function StoryBoard({
           </Alert>
         ) : null}
 
-        <div className="flex items-center gap-3 lg:hidden">
-          <label htmlFor="mobile-status-filter" className="text-sm font-medium">
-            Estado
-          </label>
-          <Select
-            items={[
-              { value: "all", label: "Todos los estados" },
-              ...STATUS_ITEMS,
-            ]}
-            value={mobileFilter}
-            onValueChange={(value) => setMobileFilter(value ?? "all")}
-          >
-            <SelectTrigger id="mobile-status-filter" className="min-w-48 flex-1">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectGroup>
-                <SelectItem value="all">Todos los estados</SelectItem>
-                {STATUS_ITEMS.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
-
         <DndContext
           id={`${project.slug}-story-board`}
           sensors={sensors}
@@ -402,24 +486,36 @@ export function StoryBoard({
             },
           }}
         >
-          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-4">
-            {WORKFLOW_STATUSES.map((status) => (
-              <BoardColumn
-                key={status}
-                className={cn(
-                  mobileFilter !== "all" &&
-                    mobileFilter !== status &&
-                    "hidden lg:flex",
-                )}
-                status={status}
-                stories={grouped[status]}
-                project={project.slug}
-                pendingId={pendingId}
-                mutationLocked={Boolean(pendingId)}
-                onStatusChange={requestStatus}
-              />
-            ))}
-          </div>
+          {visibleBoardColumns.length > 0 ? (
+            <div
+              data-testid="story-board-scroll"
+              className="overflow-x-auto pb-3"
+            >
+              <div className="grid w-full grid-flow-col auto-cols-[minmax(17rem,1fr)] items-start gap-3">
+                {visibleBoardColumns.map((column) => (
+                  <BoardColumn
+                    key={column.id}
+                    definition={column}
+                    groupedStories={grouped}
+                    project={project.slug}
+                    pendingId={pendingId}
+                    mutationLocked={Boolean(pendingId)}
+                    onStatusChange={requestStatus}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <Empty className="min-h-48 border">
+              <EmptyHeader>
+                <EmptyTitle>No hay columnas visibles</EmptyTitle>
+                <EmptyDescription>
+                  Abre Columnas y elige al menos una para volver a mostrar el
+                  board.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
 
           <DragOverlay>
             {activeStory ? (
@@ -473,7 +569,38 @@ export function StoryBoard({
 }
 
 function BoardColumn({
-  className,
+  definition,
+  groupedStories,
+  project,
+  pendingId,
+  mutationLocked,
+  onStatusChange,
+}: {
+  definition: BoardColumnDefinition;
+  groupedStories: Record<WorkflowStatus, StorySummary[]>;
+  project: string;
+  pendingId: string | null;
+  mutationLocked: boolean;
+  onStatusChange: (story: StorySummary, status: WorkflowStatus) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-muted/35 p-2">
+      {definition.statuses.map((status) => (
+        <BoardLane
+          key={status}
+          status={status}
+          stories={groupedStories[status]}
+          project={project}
+          pendingId={pendingId}
+          mutationLocked={mutationLocked}
+          onStatusChange={onStatusChange}
+        />
+      ))}
+    </div>
+  );
+}
+
+function BoardLane({
   status,
   stories,
   project,
@@ -481,7 +608,6 @@ function BoardColumn({
   mutationLocked,
   onStatusChange,
 }: {
-  className?: string;
   status: WorkflowStatus;
   stories: StorySummary[];
   project: string;
@@ -495,8 +621,7 @@ function BoardColumn({
       ref={setNodeRef}
       aria-labelledby={`column-${status}`}
       className={cn(
-        "flex min-h-40 min-w-0 flex-col gap-2 rounded-xl border bg-muted/35 p-2 transition-shadow",
-        className,
+        "flex min-h-40 min-w-0 flex-col gap-2 rounded-lg bg-background/70 p-2 transition-shadow",
         isOver && "ring-2 ring-ring",
       )}
     >
@@ -534,6 +659,61 @@ function BoardColumn({
         </Empty>
       )}
     </section>
+  );
+}
+
+function ColumnVisibilitySheet({
+  visibleColumns,
+  onVisibilityChange,
+}: {
+  visibleColumns: Set<BoardColumnId>;
+  onVisibilityChange: (columnId: BoardColumnId, visible: boolean) => void;
+}) {
+  return (
+    <Sheet>
+      <SheetTrigger
+        render={
+          <Button type="button" variant="outline">
+            <Columns3Icon data-icon="inline-start" />
+            Columnas · {visibleColumns.size}/{BOARD_COLUMNS.length}
+          </Button>
+        }
+      />
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>Columnas del board</SheetTitle>
+          <SheetDescription>
+            Elige qué etapas quieres ver. Los estados agrupados se muestran
+            siempre juntos.
+          </SheetDescription>
+        </SheetHeader>
+        <FieldSet className="px-4">
+          <FieldLegend variant="label">Columnas visibles</FieldLegend>
+          <FieldGroup data-slot="checkbox-group">
+            {BOARD_COLUMNS.map((column) => {
+              const checked = visibleColumns.has(column.id);
+              return (
+                <Field key={column.id} orientation="horizontal">
+                  <Checkbox
+                    id={`board-column-${column.id}`}
+                    checked={checked}
+                    onCheckedChange={(nextChecked) =>
+                      onVisibilityChange(column.id, nextChecked)
+                    }
+                  />
+                  <FieldContent>
+                    <FieldLabel htmlFor={`board-column-${column.id}`}>
+                      <FieldTitle>{column.label}</FieldTitle>
+                    </FieldLabel>
+                    <FieldDescription>{column.description}</FieldDescription>
+                  </FieldContent>
+                </Field>
+              );
+            })}
+          </FieldGroup>
+        </FieldSet>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -806,32 +986,66 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (
     return currentCoordinates;
   }
   const currentStatus = String(context.over?.id ?? "");
-  const currentIndex = WORKFLOW_STATUSES.indexOf(
-    currentStatus as WorkflowStatus,
-  );
-  const direction =
-    event.code === "ArrowRight" || event.code === "ArrowDown" ? 1 : -1;
-  const nextIndex = Math.min(
-    WORKFLOW_STATUSES.length - 1,
-    Math.max(0, (currentIndex === -1 ? 0 : currentIndex) + direction),
-  );
-  const targetRect = context.droppableRects.get(WORKFLOW_STATUSES[nextIndex]);
-  const sourceRect = context.droppableRects.get(
-    WORKFLOW_STATUSES[currentIndex === -1 ? 0 : currentIndex],
-  );
-  if (!targetRect || !sourceRect) {
+  const sourceRect = context.droppableRects.get(currentStatus);
+  if (!sourceRect) {
     return currentCoordinates;
   }
+
+  const sourceCenter = {
+    x: sourceRect.left + sourceRect.width / 2,
+    y: sourceRect.top + sourceRect.height / 2,
+  };
+  const isHorizontal =
+    event.code === "ArrowLeft" || event.code === "ArrowRight";
+  const direction =
+    event.code === "ArrowRight" || event.code === "ArrowDown" ? 1 : -1;
+  const candidates = BOARD_STATUS_ORDER.flatMap((status) => {
+    if (status === currentStatus) {
+      return [];
+    }
+    const rect = context.droppableRects.get(status);
+    if (!rect) {
+      return [];
+    }
+    const center = {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+    };
+    const primaryDelta = isHorizontal
+      ? center.x - sourceCenter.x
+      : center.y - sourceCenter.y;
+    if (primaryDelta * direction <= 1) {
+      return [];
+    }
+    const secondaryDelta = isHorizontal
+      ? Math.abs(center.y - sourceCenter.y)
+      : Math.abs(center.x - sourceCenter.x);
+    return [
+      {
+        rect,
+        score: Math.abs(primaryDelta) + secondaryDelta * 0.35,
+      },
+    ];
+  });
+  const target = candidates.reduce<(typeof candidates)[number] | null>(
+    (best, candidate) =>
+      !best || candidate.score < best.score ? candidate : best,
+    null,
+  );
+  if (!target) {
+    return currentCoordinates;
+  }
+
   return {
     x:
       currentCoordinates.x +
-      targetRect.left +
-      targetRect.width / 2 -
-      (sourceRect.left + sourceRect.width / 2),
+      target.rect.left +
+      target.rect.width / 2 -
+      sourceCenter.x,
     y:
       currentCoordinates.y +
-      targetRect.top +
-      Math.min(targetRect.height / 2, 72) -
+      target.rect.top +
+      Math.min(target.rect.height / 2, 72) -
       (sourceRect.top + Math.min(sourceRect.height / 2, 72)),
   };
 };
