@@ -12,9 +12,12 @@
 
 # testing
 /coverage
+/test-results/
 
 # next.js
 /.next/
+/.next-a11y/
+/.next-build-check/
 /out/
 
 # production
@@ -38,6 +41,7 @@ yarn-error.log*
 # local operational data and workspaces
 /data/
 /workspaces/
+/.tmp/
 
 # vercel
 .vercel

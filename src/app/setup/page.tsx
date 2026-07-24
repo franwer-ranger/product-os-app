@@ -95,8 +95,9 @@ export default function SetupPage() {
         <CardHeader>
           <CardTitle>Conectar un vault de GitHub</CardTitle>
           <CardDescription>
-            Usa un fine-grained PAT con permiso <code>Contents: read</code>. El token
-            se cifra en reposo y nunca se muestra de vuelta.
+            Usa un fine-grained PAT con permiso{" "}
+            <code>Contents: read and write</code>. El token se cifra en reposo y
+            nunca se muestra de vuelta.
           </CardDescription>
         </CardHeader>
 

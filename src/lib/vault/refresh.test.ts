@@ -65,6 +65,21 @@ function fakeGitHub(state: FakeState): GitHubClient {
     async getBlob(_owner, _repo, sha) {
       return state.blobs[sha];
     },
+    async getCommitTree() {
+      throw new Error("not used by refresh tests");
+    },
+    async createBlob() {
+      throw new Error("not used by refresh tests");
+    },
+    async createTree() {
+      throw new Error("not used by refresh tests");
+    },
+    async createCommit() {
+      throw new Error("not used by refresh tests");
+    },
+    async updateBranch() {
+      throw new Error("not used by refresh tests");
+    },
   };
 }
 
